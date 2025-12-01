@@ -1,7 +1,8 @@
 httptools==0.7.1
-numpy==2.3.5
+pandas==2.3.3
 pip-chill==1.0.3
 plotune-sdk==0.1.0b0
+pyinstaller==6.17.0
 python-dotenv==1.2.1
 pyyaml==6.0.3
 watchfiles==1.1.1
