@@ -2,7 +2,7 @@
 set -e
 
 echo "=================================================="
-echo "Plotune Sandbox Extension Builder (Linux)"
+echo "Plotune Sandbox Extension Builder (Linux / onedir)"
 echo "=================================================="
 
 APP_NAME="plotune_sandbox_ext"
@@ -17,7 +17,6 @@ VENV_DIR="..venv"
 if [ ! -d "$VENV_DIR" ]; then
     echo "Creating virtual environment..."
     python3 -m venv "$VENV_DIR"
-    "$VENV_DIR/bin/python" -m ensurepip --upgrade
 fi
 
 source "$VENV_DIR/bin/activate"
@@ -27,24 +26,19 @@ source "$VENV_DIR/bin/activate"
 # --------------------------------------------------
 pip install --upgrade pip
 [ -f requirements.txt ] && pip install -r requirements.txt
-
-python - << 'EOF'
-try:
-    import PyInstaller
-except ImportError:
-    import subprocess, sys
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "pyinstaller"])
-EOF
+pip show pyinstaller >/dev/null 2>&1 || pip install pyinstaller
 
 # --------------------------------------------------
 # History
 # --------------------------------------------------
 mkdir -p "$HISTORY_DIR"
-[ -f "$DIST_DIR/$ARCHIVE_NAME" ] && \
-    mv "$DIST_DIR/$ARCHIVE_NAME" "$HISTORY_DIR/${ARCHIVE_NAME}_$(date +%Y%m%d_%H%M%S)"
+if [ -f "$DIST_DIR/$ARCHIVE_NAME" ]; then
+    mv "$DIST_DIR/$ARCHIVE_NAME" \
+       "$HISTORY_DIR/${ARCHIVE_NAME}_$(date +%Y%m%d_%H%M%S)"
+fi
 
 # --------------------------------------------------
-# Build
+# Build (onedir)
 # --------------------------------------------------
 pyinstaller \
   --name "$APP_NAME" \
@@ -55,27 +49,37 @@ pyinstaller \
 chmod +x "$DIST_DIR/$APP_NAME/$APP_NAME"
 
 # --------------------------------------------------
-# plugin.json
+# Prepare flat dist (FULL onedir content)
 # --------------------------------------------------
-cp plugin.json "$DIST_DIR/$APP_NAME/plugin.json"
+echo "Preparing flat dist layout (full onedir)..."
 
-python - << 'EOF'
-import json
-from pathlib import Path
+FLAT_DIR="$DIST_DIR/_flat"
+rm -rf "$FLAT_DIR"
+mkdir -p "$FLAT_DIR"
 
-p = Path("dist/plotune_sandbox_ext/plugin.json")
-data = json.loads(p.read_text())
-data["cmd"] = ["./plotune_sandbox_ext"]
-p.write_text(json.dumps(data, indent=4), encoding="utf-8")
-EOF
+# copy EVERYTHING from onedir output
+cp -a "$DIST_DIR/$APP_NAME/." "$FLAT_DIR/"
+
+# copy plugin.json to root
+cp plugin.json "$FLAT_DIR/plugin.json"
 
 # --------------------------------------------------
-# Package
+# plugin.json (shared patch script)
 # --------------------------------------------------
-cd "$DIST_DIR"
-tar -czf "$ARCHIVE_NAME" "$APP_NAME"
-sha256sum "$ARCHIVE_NAME" > "$ARCHIVE_NAME.sha256"
+python scripts/patch_plugin.py \
+  --plugin "$FLAT_DIR/plugin.json" \
+  --cmd "./$APP_NAME"
+
+# --------------------------------------------------
+# Package (CONTENT, not folder)
+# --------------------------------------------------
+cd "$FLAT_DIR"
+tar -czf "../$ARCHIVE_NAME" .
 cd ..
+
+sha256sum "$ARCHIVE_NAME" > "$ARCHIVE_NAME.sha256"
+
+rm -rf "$FLAT_DIR"
 
 echo "=================================================="
 echo "Linux build completed successfully"
