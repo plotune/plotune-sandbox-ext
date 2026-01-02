@@ -227,7 +227,7 @@ class AdvancedSignalGenerator:
                 base_value = eval(
                     self.config.custom_function, {"__builtins__": {}}, safe_dict
                 )
-            except:
+            except BaseException:
                 base_value = self.value
 
         base_value += self.config.drift_rate * t / 3600
