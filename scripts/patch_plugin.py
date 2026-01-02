@@ -12,13 +12,13 @@ def main():
     parser.add_argument(
         "--plugin",
         default="dist/plugin.json",
-        help="Path to plugin.json (default: dist/plugin.json)"
+        help="Path to plugin.json (default: dist/plugin.json)",
     )
     parser.add_argument(
         "--cmd",
         nargs="+",
         required=True,
-        help="Command array to write into plugin.json (e.g. plotune_ext.exe or ./plotune_ext)"
+        help="Command array to write into plugin.json (e.g. plotune_ext.exe or ./plotune_ext)",
     )
 
     args = parser.parse_args()
@@ -34,8 +34,7 @@ def main():
     data["cmd"] = args.cmd
 
     plugin_path.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False),
-        encoding="utf-8"
+        json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
     print(f"[OK] Patched {plugin_path}")

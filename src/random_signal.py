@@ -9,6 +9,7 @@ from datetime import datetime
 from collections import deque
 import uuid
 
+
 class SignalType(Enum):
     RANDOM_WALK = "random_walk"
     SINUSOIDAL = "sinusoidal"
@@ -22,6 +23,7 @@ class SignalType(Enum):
     MARKOV = "markov"
     CHAOTIC = "chaotic"
 
+
 class NoiseType(Enum):
     GAUSSIAN = "gaussian"
     UNIFORM = "uniform"
@@ -29,6 +31,7 @@ class NoiseType(Enum):
     POISSON = "poisson"
     RAYLEIGH = "rayleigh"
     SALT_PEPPER = "salt_pepper"
+
 
 @dataclass
 class SignalConfig:
@@ -55,6 +58,7 @@ class SignalConfig:
     chaotic_param: float = 3.7
     custom_function: Optional[str] = None
 
+
 class AdvancedSignalGenerator:
     def __init__(self, config: SignalConfig, name: Optional[str] = None):
         self.config = config
@@ -64,26 +68,26 @@ class AdvancedSignalGenerator:
         self.value = self._initialize_value()
         self.markov_state = 0
         self.chaotic_value = random.random()
-        
+
         if config.seed is not None:
             random.seed(config.seed)
             np.random.seed(config.seed)
-        
+
         if not config.transition_matrix and config.signal_type == SignalType.MARKOV:
             self._initialize_markov_matrix()
-    
+
     def _initialize_value(self) -> float:
         if self.config.signal_type == SignalType.MARKOV:
             return random.choice(self.config.markov_states)
         return random.uniform(self.config.min_val, self.config.max_val)
-    
+
     def _initialize_markov_matrix(self):
         n = len(self.config.markov_states)
         self.config.transition_matrix = []
         for i in range(n):
             row = np.random.dirichlet(np.ones(n))
             self.config.transition_matrix.append(row.tolist())
-    
+
     def _add_noise(self, value: float) -> float:
         noise = 0.0
         if self.config.noise_type == NoiseType.GAUSSIAN:
@@ -91,7 +95,9 @@ class AdvancedSignalGenerator:
         elif self.config.noise_type == NoiseType.UNIFORM:
             noise = np.random.uniform(-self.config.noise_level, self.config.noise_level)
         elif self.config.noise_type == NoiseType.EXPONENTIAL:
-            noise = np.random.exponential(self.config.noise_level) * random.choice([-1, 1])
+            noise = np.random.exponential(self.config.noise_level) * random.choice(
+                [-1, 1]
+            )
         elif self.config.noise_type == NoiseType.POISSON:
             noise = np.random.poisson(self.config.noise_level)
         elif self.config.noise_type == NoiseType.RAYLEIGH:
@@ -99,131 +105,158 @@ class AdvancedSignalGenerator:
         elif self.config.noise_type == NoiseType.SALT_PEPPER:
             if random.random() < 0.001:
                 noise = self.config.noise_level * random.choice([-1, 1]) * 10
-        
+
         return value + noise
-    
+
     def _add_anomaly(self, value: float) -> float:
         if random.random() < self.config.anomaly_probability:
-            anomaly = random.choice([-1, 1]) * self.config.anomaly_multiplier * self.config.noise_level
+            anomaly = (
+                random.choice([-1, 1])
+                * self.config.anomaly_multiplier
+                * self.config.noise_level
+            )
             return value + anomaly
         return value
-    
+
     def _add_spike(self, value: float, spike_counter: int) -> tuple:
         if spike_counter > 0:
             return value * self.config.spike_multiplier, spike_counter - 1
         elif random.random() < self.config.spike_probability:
             return value * self.config.spike_multiplier, self.config.spike_duration
-        
+
         return value, 0
-    
+
     def _handle_missing_data(self, value: float) -> Optional[float]:
         if random.random() < self.config.missing_data_prob:
             return None
         return value
-    
+
     def _update_markov_state(self):
         current_state = self.markov_state
         probabilities = self.config.transition_matrix[current_state]
         next_state = random.choices(
-            range(len(self.config.markov_states)), 
-            weights=probabilities
+            range(len(self.config.markov_states)), weights=probabilities
         )[0]
         self.markov_state = next_state
         return self.config.markov_states[next_state]
-    
+
     def _update_chaotic_value(self):
-        self.chaotic_value = self.config.chaotic_param * self.chaotic_value * (1 - self.chaotic_value)
-        return self.chaotic_value * (self.config.max_val - self.config.min_val) + self.config.min_val
-    
+        self.chaotic_value = (
+            self.config.chaotic_param * self.chaotic_value * (1 - self.chaotic_value)
+        )
+        return (
+            self.chaotic_value * (self.config.max_val - self.config.min_val)
+            + self.config.min_val
+        )
+
     def generate_value(self, t: Optional[float] = None) -> Optional[float]:
         if t is None:
             t = datetime.now().timestamp()
-        
+
         base_value = self.value
-        
+
         if self.config.signal_type == SignalType.RANDOM_WALK:
             step = random.uniform(-1, 1) * self.config.noise_level
             base_value += step
-            
+
         elif self.config.signal_type == SignalType.SINUSOIDAL:
             base_value = self.config.offset + self.config.amplitude * np.sin(
                 2 * np.pi * self.config.frequency * t + self.config.phase
             )
-            
+
         elif self.config.signal_type == SignalType.SAWTOOTH:
             period = 1.0 / self.config.frequency
             phase = (t % period) / period
             base_value = self.config.offset + self.config.amplitude * (2 * phase - 1)
-            
+
         elif self.config.signal_type == SignalType.SQUARE:
             period = 1.0 / self.config.frequency
             phase = (t % period) / period
-            base_value = self.config.offset + (self.config.amplitude if phase < 0.5 else -self.config.amplitude)
-            
+            base_value = self.config.offset + (
+                self.config.amplitude if phase < 0.5 else -self.config.amplitude
+            )
+
         elif self.config.signal_type == SignalType.TRIANGULAR:
             period = 1.0 / self.config.frequency
             phase = (t % period) / period
             if phase < 0.5:
-                base_value = self.config.offset + self.config.amplitude * (4 * phase - 1)
+                base_value = self.config.offset + self.config.amplitude * (
+                    4 * phase - 1
+                )
             else:
-                base_value = self.config.offset + self.config.amplitude * (3 - 4 * phase)
-                
+                base_value = self.config.offset + self.config.amplitude * (
+                    3 - 4 * phase
+                )
+
         elif self.config.signal_type == SignalType.EXPONENTIAL:
             base_value = self.config.offset + self.config.amplitude * np.exp(
                 -self.config.frequency * (t % 10)
             )
-            
+
         elif self.config.signal_type == SignalType.LOGARITHMIC:
             base_value = self.config.offset + self.config.amplitude * np.log1p(t % 10)
-            
+
         elif self.config.signal_type == SignalType.GAUSSIAN:
             base_value = np.random.normal(
                 (self.config.min_val + self.config.max_val) / 2,
-                (self.config.max_val - self.config.min_val) / 6
+                (self.config.max_val - self.config.min_val) / 6,
             )
-            
+
         elif self.config.signal_type == SignalType.POISSON:
-            base_value = np.random.poisson((self.config.min_val + self.config.max_val) / 2)
-            
+            base_value = np.random.poisson(
+                (self.config.min_val + self.config.max_val) / 2
+            )
+
         elif self.config.signal_type == SignalType.MARKOV:
             base_value = self._update_markov_state()
-            
+
         elif self.config.signal_type == SignalType.CHAOTIC:
             base_value = self._update_chaotic_value()
-            
+
         elif self.config.custom_function:
             try:
                 safe_dict = {
-                    't': t, 'sin': np.sin, 'cos': np.cos, 'exp': np.exp,
-                    'log': np.log, 'random': random.random, 'np': np
+                    "t": t,
+                    "sin": np.sin,
+                    "cos": np.cos,
+                    "exp": np.exp,
+                    "log": np.log,
+                    "random": random.random,
+                    "np": np,
                 }
-                base_value = eval(self.config.custom_function, {"__builtins__": {}}, safe_dict)
+                base_value = eval(
+                    self.config.custom_function, {"__builtins__": {}}, safe_dict
+                )
             except:
                 base_value = self.value
-        
+
         base_value += self.config.drift_rate * t / 3600
         base_value = max(self.config.min_val, min(self.config.max_val, base_value))
-        
+
         noisy_value = self._add_noise(base_value)
         anomalous_value = self._add_anomaly(noisy_value)
-        
-        if not hasattr(self, 'spike_counter'):
+
+        if not hasattr(self, "spike_counter"):
             self.spike_counter = 0
-        spiked_value, self.spike_counter = self._add_spike(anomalous_value, self.spike_counter)
+        spiked_value, self.spike_counter = self._add_spike(
+            anomalous_value, self.spike_counter
+        )
         final_value = self._handle_missing_data(spiked_value)
-        
+
         self.value = final_value if final_value is not None else base_value
-        self.history.append({
-            'timestamp': datetime.now(),
-            'value': final_value,
-            'base_value': base_value,
-            'has_anomaly': anomalous_value != noisy_value,
-            'has_spike': spiked_value != anomalous_value,
-            'is_missing': final_value is None
-        })
-        
+        self.history.append(
+            {
+                "timestamp": datetime.now(),
+                "value": final_value,
+                "base_value": base_value,
+                "has_anomaly": anomalous_value != noisy_value,
+                "has_spike": spiked_value != anomalous_value,
+                "is_missing": final_value is None,
+            }
+        )
+
         return final_value
-    
+
     async def async_generator(self, interval: float = 0.03):
         """Async generator"""
         while True:
@@ -231,24 +264,26 @@ class AdvancedSignalGenerator:
             if value is not None:
                 yield value
             await asyncio.sleep(interval)
-    
+
     def get_statistics(self) -> Dict[str, Any]:
         """İstatistikleri hesapla"""
         if not self.history:
             return {}
-        
-        values = [h['value'] for h in self.history if h['value'] is not None]
+
+        values = [h["value"] for h in self.history if h["value"] is not None]
         if not values:
             return {}
-        
+
         return {
-            'mean': np.mean(values),
-            'std': np.std(values),
-            'min': np.min(values),
-            'max': np.max(values),
-            'median': np.median(values),
-            'anomaly_count': sum(1 for h in self.history if h.get('has_anomaly', False)),
-            'spike_count': sum(1 for h in self.history if h.get('has_spike', False)),
-            'missing_count': sum(1 for h in self.history if h.get('is_missing', False)),
-            'data_quality': len(values) / len(self.history) if self.history else 0
+            "mean": np.mean(values),
+            "std": np.std(values),
+            "min": np.min(values),
+            "max": np.max(values),
+            "median": np.median(values),
+            "anomaly_count": sum(
+                1 for h in self.history if h.get("has_anomaly", False)
+            ),
+            "spike_count": sum(1 for h in self.history if h.get("has_spike", False)),
+            "missing_count": sum(1 for h in self.history if h.get("is_missing", False)),
+            "data_quality": len(values) / len(self.history) if self.history else 0,
         }
