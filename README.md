@@ -46,6 +46,9 @@ custom `t` function, data quality, missing-data probability and anomaly rates.
 The **Clear** button removes every signal.  Settings are saved in the user's
 data folder after an apply.
 
+The extension also logs Route events (`@runtime.on_event`) with their name, time
+and signal values.  Its manifest announces `sinks` and `events`.
+
 ## Conformance
 
 ```bash
