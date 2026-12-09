@@ -68,7 +68,7 @@ cp plugin.json "$FLAT_DIR/plugin.json"
 # --------------------------------------------------
 python scripts/patch_plugin.py \
   --plugin "$FLAT_DIR/plugin.json" \
-  --cmd "./$APP_NAME"
+  --run "./$APP_NAME"
 
 # --------------------------------------------------
 # Package (CONTENT, not folder)

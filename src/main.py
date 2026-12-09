@@ -1,296 +1,182 @@
-# main.py
-from datetime import datetime
-from time import time
+"""The Sandbox extension on SDK 1.0.
+
+It generates live signals with configurable shape, noise and anomalies.  The
+settings form is the same shape as the sandbox of SDK 0.1.21.
+"""
+
+from __future__ import annotations
+
 import asyncio
-import json
-from typing import Dict, Any, List
-import uuid
+import time
 
-from plotune_sdk.utils import AVAILABLE_PORT
-from plotune_sdk.runtime import PlotuneRuntime
-from plotune_sdk.forms import FormLayout
-from random_signal import AdvancedSignalGenerator, SignalConfig, SignalType, NoiseType
+from random_signal import AdvancedSignalGenerator, NoiseType, SignalConfig, SignalType
 
-CONFIG_PATH = "plugin.json"
+from plotune_sdk import FormLayout, InvalidSettings, PlotuneRuntime
 
-# Global state - sadece sinyaller
-SIGNALS: Dict[str, AdvancedSignalGenerator] = {}
-ACTIVE_WEBSOCKETS: Dict[str, List[Any]] = (
-    {}
-)  # signal_name -> [websocket1, websocket2, ...]
+runtime = PlotuneRuntime(ext_name="plotune-sandbox", persist_settings=True)
 
+SIGNALS: dict[str, AdvancedSignalGenerator] = {}
 
-def get_config():
-    with open(CONFIG_PATH, "r") as f:
-        config = json.load(f)
-    config["connection"]["port"] = AVAILABLE_PORT
-    config["last_updated"] = datetime.utcnow().strftime("%Y-%m-%d")
-    return config
+SETTINGS = {
+    "prefix": "Sandbox",
+    "num_signals": 4,
+    "min_val": 0.0,
+    "max_val": 100.0,
+    "seed": 42,
+    "signal_type": SignalType.RANDOM_WALK.value,
+    "frequency": 1.0,
+    "amplitude": 50.0,
+    "offset": 50.0,
+    "drift_rate": 0.0,
+    "noise_type": NoiseType.GAUSSIAN.value,
+    "noise_level": 5.0,
+    "anomaly_prob": 0.001,
+    "anomaly_mult": 3.0,
+    "spike_prob": 0.0005,
+    "data_quality": 1.0,
+    "missing_prob": 0.0,
+    "custom_function": "",
+    "enable_stats": True,
+}
 
-
-config = get_config()
-runtime = PlotuneRuntime(
-    ext_name=config["id"],
-    core_url=f"http://{config['connection']['target']}:{config['connection']['target_port']}",
-    config=config,
-)
-
-
-def generate_unique_signal_name(base_name: str) -> str:
-    """Benzersiz sinyal ismi oluştur"""
-    if base_name not in SIGNALS:
-        return base_name
-
-    counter = 1
-    while True:
-        new_name = f"{base_name}_{counter}"
-        if new_name not in SIGNALS:
-            return new_name
-        counter += 1
+_producer_started = False
 
 
-# Event handlers
-
-FETCH_MEMORY = []
-
-
-@runtime.server.on_event("/fetch-meta")
-async def my_variables(data: dict):
-    """Sinyal isimlerini döndür"""
-    global FETCH_MEMORY
-    headers = []
-    _headers = list(SIGNALS.keys())
-    for sig in _headers:
-        if sig not in FETCH_MEMORY:
-            headers.append(sig)
-    FETCH_MEMORY = FETCH_MEMORY + headers
-    return {"headers": headers}
+def _default(key):
+    return SETTINGS.get(key)
 
 
-@runtime.server.on_event("/form")
-async def generate_the_form(data: dict):
-    """Form şemasını oluştur - Core GET çağırır"""
-    form = FormLayout()
+def _unique_key(base: str) -> str:
+    if base not in SIGNALS:
+        return base
+    index = 1
+    while f"{base}_{index}" in SIGNALS:
+        index += 1
+    return f"{base}_{index}"
 
-    # Mevcut sinyal sayısını göster
-    current_count = len(SIGNALS)
 
-    # Tab 1: Basic Configuration
-    form.add_tab("Basic Configuration").add_text(
-        "prefix",
-        "Signal Prefix",
-        default=f"Signal_{uuid.uuid4().hex[:4]}",
-        required=True,
-    ).add_number(
+def _new_generator(values) -> AdvancedSignalGenerator:
+    config = SignalConfig(
+        signal_type=SignalType(values["signal_type"]),
+        min_val=float(values["min_val"]),
+        max_val=float(values["max_val"]),
+        frequency=float(values["frequency"]),
+        amplitude=float(values["amplitude"]),
+        offset=float(values["offset"]),
+        drift_rate=float(values["drift_rate"]),
+        noise_type=NoiseType(values["noise_type"]),
+        noise_level=float(values["noise_level"]),
+        seed=int(values["seed"]) if values.get("seed") not in (None, "") else None,
+        anomaly_probability=float(values["anomaly_prob"]),
+        anomaly_multiplier=float(values["anomaly_mult"]),
+        spike_probability=float(values["spike_prob"]),
+        data_quality=float(values["data_quality"]),
+        missing_data_prob=float(values["missing_prob"]),
+        custom_function=values.get("custom_function") or None,
+    )
+    return AdvancedSignalGenerator(config)
+
+
+@runtime.on_settings
+def form(_data=None):
+    layout = FormLayout()
+    layout.add_tab("Basic").add_text("prefix", "Prefix", default=str(_default("prefix")), required=True).add_number(
         "num_signals",
-        "Number of Signals",
-        default=4,
+        "Signals",
+        default=int(_default("num_signals")),
         min_val=1,
         max_val=50,
         required=True,
+    ).add_number("min_val", "Minimum", default=float(_default("min_val")), required=True).add_number(
+        "max_val", "Maximum", default=float(_default("max_val")), required=True
     ).add_number(
-        "min_val", "Minimum Value", default=0, required=True
-    ).add_number(
-        "max_val", "Maximum Value", default=100, required=True
-    ).add_number(
-        "seed", "Random Seed", default=int(time()) % 10000, required=False
+        "seed", "Seed", default=int(_default("seed"))
     )
-
-    # Tab 2: Signal Type
-    form.add_tab("Signal Type").add_combobox(
+    layout.add_tab("Type").add_combobox(
         "signal_type",
-        "Signal Type",
-        options=[t.value for t in SignalType],
-        default=SignalType.RANDOM_WALK.value,
-        required=True,
+        "Type",
+        options=[item.value for item in SignalType],
+        default=_default("signal_type"),
+    ).add_number("frequency", "Frequency", default=float(_default("frequency")), min_val=0.01, max_val=100).add_number(
+        "amplitude", "Amplitude", default=float(_default("amplitude")), min_val=0, max_val=1000
     ).add_number(
-        "frequency",
-        "Frequency (Hz)",
-        default=1.0,
-        min_val=0.01,
-        max_val=100,
-        required=False,
+        "offset", "Offset", default=float(_default("offset")), min_val=-1000, max_val=1000
     ).add_number(
-        "amplitude", "Amplitude", default=50.0, min_val=0, max_val=1000, required=False
-    ).add_number(
-        "offset", "Offset", default=50.0, min_val=-1000, max_val=1000, required=False
-    ).add_number(
-        "drift_rate", "Drift Rate", default=0.0, min_val=-10, max_val=10, required=False
+        "drift_rate", "Drift", default=float(_default("drift_rate")), min_val=-10, max_val=10
     )
-
-    # Tab 3: Noise Configuration
-    form.add_tab("Noise & Anomalies").add_combobox(
+    layout.add_tab("Noise").add_combobox(
         "noise_type",
-        "Noise Type",
-        options=[t.value for t in NoiseType],
-        default=NoiseType.GAUSSIAN.value,
-        required=True,
+        "Noise",
+        options=[item.value for item in NoiseType],
+        default=_default("noise_type"),
+    ).add_number("noise_level", "Level", default=float(_default("noise_level")), min_val=0, max_val=100).add_number(
+        "anomaly_prob", "Anomaly rate", default=float(_default("anomaly_prob")), min_val=0, max_val=1
     ).add_number(
-        "noise_level",
-        "Noise Level",
-        default=5.0,
-        min_val=0,
-        max_val=100,
-        required=False,
+        "anomaly_mult", "Anomaly gain", default=float(_default("anomaly_mult")), min_val=1, max_val=20
     ).add_number(
-        "anomaly_prob",
-        "Anomaly Probability",
-        default=0.001,
-        min_val=0,
-        max_val=1,
-        required=False,
-    ).add_number(
-        "anomaly_mult",
-        "Anomaly Multiplier",
-        default=3.0,
-        min_val=1,
-        max_val=20,
-        required=False,
-    ).add_number(
-        "spike_prob",
-        "Spike Probability",
-        default=0.0005,
-        min_val=0,
-        max_val=1,
-        required=False,
+        "spike_prob", "Spike rate", default=float(_default("spike_prob")), min_val=0, max_val=1
     )
-
-    # Tab 4: Advanced
-    form.add_tab("Advanced").add_text(
-        "custom_function",
-        "Custom Function",
-        default="sin(t) * amplitude + offset",
-        required=False,
-    ).add_number(
-        "data_quality",
-        "Data Quality (0-1)",
-        default=1.0,
-        min_val=0,
-        max_val=1,
-        required=False,
-    ).add_number(
-        "missing_prob",
-        "Missing Data Probability",
-        default=0.0,
-        min_val=0,
-        max_val=0.5,
-        required=False,
+    layout.add_tab("Advanced").add_text(
+        "custom_function", "Function", default=str(_default("custom_function"))
+    ).add_number("data_quality", "Quality", default=float(_default("data_quality")), min_val=0, max_val=1).add_number(
+        "missing_prob", "Missing rate", default=float(_default("missing_prob")), min_val=0, max_val=0.5
     ).add_checkbox(
-        "enable_stats", "Enable Statistics", default=True
+        "enable_stats", "Stats", default=bool(_default("enable_stats"))
     )
-
-    # Tab 5: Management
-    form.add_tab("Management").add_button(
-        "export_all",
-        "Export All Signals",
-        action={"method": "POST", "url": "/export/all", "payload_fields": []},
-    ).add_button(
-        "clear_selected",
-        "Clear Selected Session",
-        action={
-            "method": "POST",
-            "url": "/clear/session",
-            "payload_fields": ["session_id"],
-        },
-    )
-
-    return form.to_schema()
+    layout.add_tab("Manage").add_button("clear", "Clear")
+    return layout
 
 
-@runtime.server.on_event("/form", method="POST")
-async def handle_form_submission(form_input: dict):
-    """Yeni sinyaller oluştur"""
-    prefix = form_input.get("prefix", "Signal")
-    num_signals = int(form_input.get("num_signals", 4))
-    min_val = float(form_input.get("min_val", 0))
-    max_val = float(form_input.get("max_val", 100))
-    seed_input = form_input.get("seed")
-
-    # Parse signal type
-    signal_type_str = form_input.get("signal_type", SignalType.RANDOM_WALK.value)
-    signal_type = SignalType(signal_type_str)
-
-    # Parse noise type
-    noise_type_str = form_input.get("noise_type", NoiseType.GAUSSIAN.value)
-    noise_type = NoiseType(noise_type_str)
-
-    # Create signal configuration
-    config = SignalConfig(
-        signal_type=signal_type,
-        min_val=min_val,
-        max_val=max_val,
-        frequency=float(form_input.get("frequency", 1.0)),
-        amplitude=float(form_input.get("amplitude", 50.0)),
-        offset=float(form_input.get("offset", 50.0)),
-        drift_rate=float(form_input.get("drift_rate", 0.0)),
-        noise_type=noise_type,
-        noise_level=float(form_input.get("noise_level", 5.0)),
-        seed=int(seed_input) if seed_input else None,
-        anomaly_probability=float(form_input.get("anomaly_prob", 0.001)),
-        anomaly_multiplier=float(form_input.get("anomaly_mult", 3.0)),
-        spike_probability=float(form_input.get("spike_prob", 0.0005)),
-        missing_data_prob=float(form_input.get("missing_prob", 0.0)),
-        data_quality=float(form_input.get("data_quality", 1.0)),
-        custom_function=form_input.get("custom_function"),
-    )
-
-    created = []
-    for i in range(num_signals):
-        # Benzersiz sinyal ismi oluştur
-        base_name = f"{prefix}_{i+1:03d}"
-        signal_name = generate_unique_signal_name(base_name)
-
-        # Sinyal oluştur
-        signal = AdvancedSignalGenerator(config, name=signal_name)
-        SIGNALS[signal_name] = signal
-        created.append(signal_name)
-
-    return {
-        "status": "success",
-        "message": f"Created {len(created)} new signal(s)",
-        "created": created,
-        "total_signals": len(SIGNALS),
-    }
+@runtime.on_settings_apply
+def apply(values):
+    if float(values["min_val"]) > float(values["max_val"]):
+        raise InvalidSettings({"min_val": "Minimum is above maximum"})
+    SETTINGS.update(values)
+    for index in range(int(values["num_signals"])):
+        base = f"{values['prefix']}_{index + 1:03d}"
+        key = _unique_key(base)
+        runtime.signal(key, name=key, group=["sandbox"], unit="", kind="number")
+        SIGNALS[key] = _new_generator(values)
+    runtime.set_status("running" if SIGNALS else "idle")
 
 
-@runtime.server.on_ws()
-async def stream(signal_name, websocket, _):
-    """WebSocket stream handler"""
-    if signal_name not in SIGNALS:
-        await websocket.close()
+@runtime.on_settings_action
+def action(values, button):
+    if button == "clear":
+        for key in list(SIGNALS):
+            runtime.remove_signal(key)
+            SIGNALS.pop(key, None)
+        runtime.set_status("idle")
+        return values
+    raise InvalidSettings({button: "No such button"})
+
+
+@runtime.on_connect
+async def start_producer(_session):
+    global _producer_started
+    runtime.set_status("running" if SIGNALS else "idle")
+    if _producer_started:
         return
+    _producer_started = True
+    asyncio.create_task(_produce())
 
-    # WebSocket'i aktif listeye ekle
-    if signal_name not in ACTIVE_WEBSOCKETS:
-        ACTIVE_WEBSOCKETS[signal_name] = []
-    ACTIVE_WEBSOCKETS[signal_name].append(websocket)
 
-    signal = SIGNALS[signal_name]
-
-    try:
-        async for value in signal.async_generator(interval=0.03):
+async def _produce():
+    while True:
+        now = time.time()
+        for key, generator in list(SIGNALS.items()):
+            signal = runtime.signal_get(key)
+            if signal is None:
+                continue
+            value = generator.generate_value(now)
             if value is not None:
-                await websocket.send_json(
-                    {
-                        "timestamp": time(),
-                        "value": value,
-                        "signal_name": signal_name,
-                        "signal_type": signal.config.signal_type.value,
-                    }
-                )
-            await asyncio.sleep(0)
+                signal.push(value, now)
+        await asyncio.sleep(0.02)
 
-    except Exception:
-        pass
-    finally:
-        # WebSocket'i listeden çıkar
-        if (
-            signal_name in ACTIVE_WEBSOCKETS
-            and websocket in ACTIVE_WEBSOCKETS[signal_name]
-        ):
-            ACTIVE_WEBSOCKETS[signal_name].remove(websocket)
-        await websocket.close()
 
+runtime.load_settings()
+SETTINGS.update(runtime.settings_values)
+runtime.set_status("idle")
 
 if __name__ == "__main__":
     runtime.start()

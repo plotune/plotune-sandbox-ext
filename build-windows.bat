@@ -57,7 +57,7 @@ echo Copying plugin.json...
 copy plugin.json "%DIST_DIR%\plugin.json" /Y
 
 echo Patching plugin.json (UTF-8 no BOM)...
-python scripts\patch_plugin.py --plugin dist\plugin.json --cmd plotune_sandbox_ext.exe
+python scripts\patch_plugin.py --plugin dist\plugin.json --run plotune_sandbox_ext.exe
 
 
 

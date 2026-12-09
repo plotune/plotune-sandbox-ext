@@ -1,9 +1,2 @@
-httptools==0.7.1
-pandas==2.3.3
-pip-chill==1.0.3
-plotune-sdk~=0.1
+plotune-sdk>=1.0,<2
 pyinstaller==6.17.0
-python-dotenv==1.2.1
-pyyaml==6.0.3
-watchfiles==1.1.1
-websockets==15.0.1

@@ -1,57 +1,11 @@
 {
-    "name": "Plotune SandBox Extension",
-    "id": "plotune_sandbox_extension",
-    "version": "1.0.0",
-    "description": "Random data generator for SandBox environment in Plotune",
-    "mode": "online",
-    "author": "Plotune SDK Team",
-    "cmd": [
-        "python",
-        "main.py"
-    ],
-    "enabled": true,
-    "last_updated": "2024-12-01T10:00:00Z",
-    "git_path": "https://github.com/baksi-org/plotune-sdk",
-    "category": "Utility",
-    "post_url": "",
-    "webpage": "www.plotune.net",
-    "file_formats": [],
-    "ask_form": true,
-    "connection": {
-        "ip": "127.0.0.1",
-        "port": 0,
-        "target": "127.0.0.1",
-        "target_port": 8000
-    },
-    "configuration": {
-        "supported_signal_types": [
-            "random_walk",
-            "sinusoidal", 
-            "sawtooth",
-            "square",
-            "triangular",
-            "exponential",
-            "logarithmic",
-            "gaussian",
-            "poisson",
-            "markov",
-            "chaotic"
-        ],
-        "supported_noise_types": [
-            "gaussian",
-            "uniform",
-            "exponential",
-            "poisson",
-            "rayleigh",
-            "salt_pepper"
-        ],
-        "features": [
-            "real_time_statistics",
-            "anomaly_injection",
-            "data_quality_simulation",
-            "missing_data_simulation",
-            "batch_export",
-            "custom_functions"
-        ]
-    }
+  "contract": 2,
+  "id": "plotune-sandbox",
+  "name": "Sandbox",
+  "version": "1.0.0",
+  "author": "Plotune",
+  "run": ["python3", "main.py"],
+  "port": 43120,
+  "features": ["signals", "settings"],
+  "fileFormats": []
 }
