@@ -25,7 +25,7 @@ start the extension from `plugin.json` instead:
   "contract": 2,
   "id": "plotune-sandbox",
   "name": "Sandbox",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "Plotune",
   "run": ["python3", "main.py"],
   "port": 43120,
